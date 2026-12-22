@@ -51,11 +51,18 @@ def _webhook_count(client) -> int:
     )
 
 
-def test_same_upload_is_idempotent(client):
+def test_same_upload_keeps_one_record_but_calls_webhook(client):
     _upload(client, _record(0, 100))
     _upload(client, _record(0, 100))
     assert _records(client) == [_record(0, 100)]
-    assert _webhook_count(client) == 1
+    assert _webhook_count(client) == 2
+
+
+def test_steady_glucose_calls_webhook_for_each_reading(client):
+    for minute in range(5):
+        _upload(client, _record(minute * 60, 65))
+    assert len(_records(client)) == 5
+    assert _webhook_count(client) == 5
 
 
 def test_same_timestamp_updates_value(client):
@@ -70,8 +77,7 @@ def test_near_timestamp_replaces_record(client, offset):
     _upload(client, _record(0, 100))
     _upload(client, _record(offset, 100))
     assert _records(client) == [_record(offset, 100)]
-    # same value, so this is not a new measurement
-    assert _webhook_count(client) == 1
+    assert _webhook_count(client) == 2
 
 
 def test_near_timestamp_with_new_value_calls_webhook(client):

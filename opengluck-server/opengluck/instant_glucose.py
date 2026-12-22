@@ -68,6 +68,9 @@ def record_instant_glucose_data(
     with timestamps a few seconds apart (e.g. when both a phone and a watch read
     the same sensor). In this case the last upload replaces the previous one.
     Records from other devices are always kept.
+
+    The instant-glucose:new webhook is called for every upload, even when the
+    value did not change, as consumers can rely on being called repeatedly.
     """
     redis_client = assert_get_current_request_redis_client()
     ts = str(timestamp.timestamp())
@@ -95,9 +98,6 @@ def record_instant_glucose_data(
                     model_name=model_name,
                     device_id=device_id,
                 )
-                if previous == member.encode("utf-8"):
-                    logging.info("Duplicate instant glucose record, skipping")
-                    return
                 logging.info(f"Recording instant glucose data, ts={ts}, mgDl={mgDl}")
                 p.multi()
                 if previous is not None:
@@ -110,10 +110,6 @@ def record_instant_glucose_data(
             break
         except WatchError:
             logging.debug("WatchError, will retry")
-
-    if previous is not None and json.loads(previous.decode("utf-8"))["mgDl"] == mgDl:
-        logging.info("Same instant glucose value, not calling webhooks")
-        return
 
     call_webhooks(
         "instant-glucose:new",

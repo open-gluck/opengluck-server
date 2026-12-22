@@ -135,7 +135,7 @@ When a blood glucose measurement has changed.
 
 ### `instant-glucose:new`
 
-When a new instant blood glucose has been recorded, or when the value of an existing one has changed. Uploading the same reading again does not trigger the webhook.
+Every time an instant blood glucose is uploaded, even if the value is the same as before, or if the same reading is uploaded again.
 
 ### `instant-glucose:changed`
 
