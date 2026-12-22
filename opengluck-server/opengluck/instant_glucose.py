@@ -11,7 +11,7 @@ from .cgm import get_current_cgm_properties
 from .config import tz
 from .login import (assert_current_request_logged_in,
                     assert_get_current_request_redis_client)
-from .redis import bump_revision
+from .redis import bump_revision, queue_bump_revision
 from .server import app
 from .userdata import set_userdata
 from .utils import parse_timestamp
@@ -115,15 +115,18 @@ def record_instant_glucose_data(
                     )
                     p.zrem(_key, *previous)
                 p.zadd(_key, {member: ts})
+                if previous == [member.encode("utf-8")]:
+                    logging.info(
+                        "Duplicate instant glucose record, not bumping revision"
+                    )
+                else:
+                    # in the same transaction, so that a retry can't find the
+                    # record already updated with the revision left unchanged
+                    queue_bump_revision(p)
                 p.execute()
             break
         except WatchError:
             logging.debug("WatchError, will retry")
-
-    if previous == [member.encode("utf-8")]:
-        logging.info("Duplicate instant glucose record, not bumping revision")
-    else:
-        bump_revision(redis_client)
 
     call_webhooks(
         "instant-glucose:new",

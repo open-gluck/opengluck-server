@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from . import instant_glucose
 from .config import tz
 from .redis import get_redis_client
 from .server import app
@@ -228,3 +229,25 @@ def test_revision_changes_with_instant_record(
     _upload(client, _record(seconds, mgDl))
     response = client.get(path, headers={**_headers, "if-none-match": str(revision)})
     assert response.status_code == expected_status
+
+
+def test_failed_revision_bump_can_be_retried(client, monkeypatch):
+    def fail(_) -> None:
+        raise RuntimeError("could not bump revision")
+
+    _upload(client, _record(0, 100))
+    revision = client.get("/opengluck/last", headers=_headers).json["revision"]
+    with monkeypatch.context() as m:
+        m.setattr(instant_glucose, "queue_bump_revision", fail)
+        response = client.post(
+            "/opengluck/instant-glucose/upload",
+            headers=_headers,
+            json={"instant-glucose-records": [_record(0, 105)]},
+        )
+        assert response.status_code == 500
+    # the record and the revision are updated together, or not at all
+    assert _records(client) == [_record(0, 100)]
+    _upload(client, _record(0, 105))
+    assert _records(client) == [_record(0, 105)]
+    new_revision = client.get("/opengluck/last", headers=_headers).json["revision"]
+    assert new_revision == revision + 1
