@@ -10,6 +10,9 @@ tests
 scripts/backup.sh
 README.cwis.md
 
+# Python tests run from the bind-mounted sources, not from the image
+**/test_*.py
+
 # local build artifacts and caches
 **/node_modules
 **/.next
