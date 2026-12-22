@@ -39,8 +39,8 @@ class InstantGlucoseRecord(TypedDict):
 
 def _find_same_reading(
     members: List[Tuple[bytes, float]], *, ts: float, model_name: str, device_id: str
-) -> Optional[bytes]:
-    """Find the member that holds the same reading, from the same device.
+) -> List[bytes]:
+    """Find the members that hold the same reading, from the same device.
 
     Args:
         members: the (member, score) candidates around the timestamp
@@ -48,7 +48,8 @@ def _find_same_reading(
         model_name: the model name of the device
         device_id: the id of the device
     Returns:
-        the member closest to the timestamp, if any
+        the members closest to the timestamp: there can be more than one at the
+        same timestamp, as concurrent uploads used to be able to insert duplicates
     """
     candidates = []
     for member, score in members:
@@ -57,10 +58,11 @@ def _find_same_reading(
             # these could be distinct devices, only match the exact timestamp
             continue
         if record["model_name"] == model_name and record["device_id"] == device_id:
-            candidates.append((abs(score - ts), member))
+            candidates.append((abs(score - ts), score, member))
     if not candidates:
-        return None
-    return min(candidates, key=lambda candidate: candidate[0])[1]
+        return []
+    closest_score = min(candidates)[1]
+    return [member for _, score, member in candidates if score == closest_score]
 
 
 def record_instant_glucose_data(
@@ -107,11 +109,11 @@ def record_instant_glucose_data(
                 )
                 logging.info(f"Recording instant glucose data, ts={ts}, mgDl={mgDl}")
                 p.multi()
-                if previous is not None:
+                if previous:
                     logging.debug(
                         f"Replacing record for {model_name} {device_id}: {previous}"
                     )
-                    p.zrem(_key, previous)
+                    p.zrem(_key, *previous)
                 p.zadd(_key, {member: ts})
                 p.execute()
             break

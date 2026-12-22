@@ -1,8 +1,10 @@
+import json
 from datetime import datetime, timedelta
 
 import pytest
 
 from .config import tz
+from .redis import get_redis_client
 from .server import app
 
 _headers = {"Authorization": "Bearer dev-token"}
@@ -99,6 +101,21 @@ def test_only_closest_record_is_replaced(client):
     _upload(client, _record(0, 100), _record(50, 110))
     _upload(client, _record(28, 108))
     assert _records(client) == [_record(28, 108), _record(0, 100)]
+
+
+def test_existing_duplicates_are_all_replaced(client):
+    # concurrent uploads used to be able to insert duplicates
+    ts = str(tz.localize(_base).timestamp())
+    for mgDl, device_id in [(100, "phone"), (110, "phone"), (200, "other")]:
+        member = {"ts": ts, "mgDl": mgDl}
+        member.update({"model_name": "test-model", "device_id": device_id})
+        get_redis_client(db=1).zadd("instant_glucose", {json.dumps(member): ts})
+    assert len(_records(client)) == 3
+    _upload(client, _record(0, 100))
+    records = _records(client)
+    assert len(records) == 2
+    assert _record(0, 100) in records
+    assert _record(0, 200, "other") in records
 
 
 def test_other_devices_are_kept(client):
