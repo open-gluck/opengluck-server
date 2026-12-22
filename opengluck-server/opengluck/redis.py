@@ -12,11 +12,16 @@ def get_redis_client(*, db: int) -> redis.Redis:
     return redis.Redis(host="localhost", port=_redis_port, db=db)
 
 
+def queue_bump_revision(p: redis.client.Pipeline) -> None:
+    """Queue the commands to bump the revision number, without executing them."""
+    p.incr("revision")
+    p.set("revision_changed_at", datetime.datetime.utcnow().isoformat())
+
+
 def bump_revision(redis_client: redis.Redis) -> None:
     """Bump the revision number."""
     p = redis_client.pipeline()
-    p.incr("revision")
-    p.set("revision_changed_at", datetime.datetime.utcnow().isoformat())
+    queue_bump_revision(p)
     p.execute()
 
 

@@ -3,7 +3,8 @@ import logging
 
 from flask import Response, request
 
-from opengluck.instant_glucose import get_latest_instant_glucose_records
+from opengluck.instant_glucose import (get_latest_instant_glucose_records,
+                                       same_reading_window)
 
 from .cgm import do_we_have_realtime_cgm_data
 from .episode import get_current_episode_record
@@ -73,8 +74,13 @@ def _handle_get_current(
                     "revision": revision,
                     "current_instant_glucose_record": instant_glucose_records[0]
                     if instant_glucose_records
-                    and parse_timestamp(instant_glucose_records[0]["timestamp"])
-                    >= parse_timestamp(records[0]["timestamp"])
+                    # the instant record can be slightly older when the same
+                    # reading was uploaded again with another timestamp
+                    and parse_timestamp(records[0]["timestamp"]).timestamp()
+                    - parse_timestamp(
+                        instant_glucose_records[0]["timestamp"]
+                    ).timestamp()
+                    < same_reading_window
                     else None,
                 }
             ),

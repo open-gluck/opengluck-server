@@ -12,7 +12,8 @@ from flask import Response, abort, request
 from .cgm import (do_we_have_realtime_cgm_data, get_current_cgm_properties,
                   set_current_cgm_device_properties)
 from .config import merge_record_high_threshold, merge_record_low_threshold, tz
-from .instant_glucose import record_instant_glucose_data
+from .instant_glucose import (record_instant_glucose_data, unknown_device_id,
+                              unknown_model_name)
 from .login import (assert_current_request_logged_in,
                     assert_get_current_request_redis_client)
 from .redis import bump_revision
@@ -282,8 +283,8 @@ def insert_glucose_records(
         model_name = device["model_name"]
         device_id = device["device_id"]
     else:
-        model_name = "Unknown"
-        device_id = "00000000-0000-0000-0000-000000000000"
+        model_name = unknown_model_name
+        device_id = unknown_device_id
     for record in glucose_records:
         if _get_record_type(record) != "scan":
             continue
