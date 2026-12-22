@@ -141,3 +141,51 @@ def test_watch_scans_are_superseded_by_phone_historic(client):
     # a late retry from the watch does not change past records
     upload("scan", (0, 100), (300, 110))
     assert merged() == [("scan", 120), ("historic", 111), ("historic", 101)]
+
+
+def _upload_scan(client, seconds: float, mgDl: int, **kwargs) -> None:
+    response = client.post(
+        "/opengluck/upload",
+        headers=_headers,
+        json={
+            "glucose-records": [{**_record(seconds, mgDl), "record_type": "scan"}],
+            **kwargs,
+        },
+    )
+    assert response.status_code == 200
+
+
+def _current_instant(client):
+    response = client.get("/opengluck/current", headers=_headers)
+    return response.json["current_instant_glucose_record"]
+
+
+def test_current_instant_is_kept_when_replaced_by_earlier_timestamp(client):
+    device = {"model_name": "test-model", "device_id": "phone"}
+    _upload_scan(client, 5, 100, device=device)
+    _upload(client, _record(0, 100))
+    assert _records(client) == [_record(0, 100)]
+    assert _current_instant(client) == _record(0, 100)
+
+
+def test_current_instant_is_hidden_when_older_than_current_reading(client):
+    _upload(client, _record(0, 100))
+    response = client.post(
+        "/opengluck/upload",
+        headers=_headers,
+        json={"glucose-records": [{**_record(60, 110), "record_type": "historic"}]},
+    )
+    assert response.status_code == 200
+    assert _current_instant(client) is None
+
+
+def test_unknown_devices_only_match_exact_timestamp(client):
+    # records do not have a device_id when uploaded by legacy clients
+    for seconds, mgDl in [(0, 100), (5, 200), (5, 201)]:
+        record = {"record_type": "scan", "mgDl": mgDl}
+        record["timestamp"] = _record(seconds, mgDl)["timestamp"]
+        response = client.post(
+            "/opengluck/upload", headers=_headers, json={"glucose-records": [record]}
+        )
+        assert response.status_code == 200
+    assert [record["mgDl"] for record in _records(client)] == [201, 100]

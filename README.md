@@ -212,7 +212,7 @@ Episodes can be one of:
 
 An *instant glucose record* is a live measurement from the sensor, before smoothing is applied. It is not used by APIs retrieving current or last data, but can be queried specifically if you need. 
 
-When the same device (same `model_name` and `device_id`) uploads records less than 30 seconds apart, they are considered to be the same reading, and the last upload replaces the previous one. This lets a phone and a watch reading the same sensor upload their records independently, provided they share the same `device_id`. Records from different devices are always kept.
+When the same device (same `model_name` and `device_id`) uploads records less than 30 seconds apart, they are considered to be the same reading, and the last upload replaces the previous one. This lets a phone and a watch reading the same sensor upload their records independently, provided they share the same `device_id`. Records from different devices are always kept, and records uploaded without a device are only replaced when their timestamp is the same.
 
 Users need to take special care with instant glucose records, as usual, as it can sometimes show values out of range.
 

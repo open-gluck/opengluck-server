@@ -23,6 +23,10 @@ _key = "instant_glucose"
 the same reading. This is half the one-minute cadence of the fastest sensors."""
 same_reading_window = 30
 
+""" The device used when a client does not tell which device it is uploading from."""
+unknown_model_name = "Unknown"
+unknown_device_id = "00000000-0000-0000-0000-000000000000"
+
 
 class InstantGlucoseRecord(TypedDict):
     """An instantglucose record."""
@@ -49,6 +53,9 @@ def _find_same_reading(
     candidates = []
     for member, score in members:
         record = json.loads(member.decode("utf-8"))
+        if score != ts and device_id == unknown_device_id:
+            # these could be distinct devices, only match the exact timestamp
+            continue
         if record["model_name"] == model_name and record["device_id"] == device_id:
             candidates.append((abs(score - ts), member))
     if not candidates:
