@@ -1,2 +1,17 @@
 venv
-.env
+**/.env
+**/.env.*
+
+# local data and backups: must never end up in the published image
+**/*.rdb
+data
+sample
+tests
+scripts/backup.sh
+README.cwis.md
+
+# local build artifacts and caches
+**/node_modules
+**/.next
+**/__pycache__
+**/.pytest_cache
