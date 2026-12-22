@@ -133,6 +133,10 @@ When a user data has been set.
 
 When a blood glucose measurement has changed.
 
+### `instant-glucose:new`
+
+When a new instant blood glucose has been recorded, or when the value of an existing one has changed. Uploading the same reading again does not trigger the webhook.
+
 ### `instant-glucose:changed`
 
 When an instant blood glucose measurement has changed.
@@ -207,6 +211,8 @@ Episodes can be one of:
 ## Instant Glucose Record
 
 An *instant glucose record* is a live measurement from the sensor, before smoothing is applied. It is not used by APIs retrieving current or last data, but can be queried specifically if you need. 
+
+When the same device (same `model_name` and `device_id`) uploads records less than 30 seconds apart, they are considered to be the same reading, and the last upload replaces the previous one. This lets a phone and a watch reading the same sensor upload their records independently, provided they share the same `device_id`. Records from different devices are always kept.
 
 Users need to take special care with instant glucose records, as usual, as it can sometimes show values out of range.
 

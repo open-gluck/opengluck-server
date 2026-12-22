@@ -2,7 +2,7 @@
 import json
 import logging
 from datetime import datetime
-from typing import List, Optional, TypedDict
+from typing import List, Optional, Tuple, TypedDict
 
 from flask import Response, abort, request
 from redis import WatchError
@@ -19,6 +19,10 @@ from .webhooks import call_webhooks
 
 _key = "instant_glucose"
 
+""" Two records from the same device less than this duration apart, in seconds, are
+the same reading. This is half the one-minute cadence of the fastest sensors."""
+same_reading_window = 30
+
 
 class InstantGlucoseRecord(TypedDict):
     """An instantglucose record."""
@@ -29,56 +33,87 @@ class InstantGlucoseRecord(TypedDict):
     device_id: str
 
 
+def _find_same_reading(
+    members: List[Tuple[bytes, float]], *, ts: float, model_name: str, device_id: str
+) -> Optional[bytes]:
+    """Find the member that holds the same reading, from the same device.
+
+    Args:
+        members: the (member, score) candidates around the timestamp
+        ts: the timestamp of the reading
+        model_name: the model name of the device
+        device_id: the id of the device
+    Returns:
+        the member closest to the timestamp, if any
+    """
+    candidates = []
+    for member, score in members:
+        record = json.loads(member.decode("utf-8"))
+        if record["model_name"] == model_name and record["device_id"] == device_id:
+            candidates.append((abs(score - ts), member))
+    if not candidates:
+        return None
+    return min(candidates, key=lambda candidate: candidate[0])[1]
+
+
 def record_instant_glucose_data(
     timestamp: datetime,
     mgDl: int,
     model_name: str,
     device_id: str,
 ) -> None:
-    """Record a new instant glucose reading."""
+    """Record a new instant glucose reading.
+
+    The same reading can be uploaded more than once for a given device, possibly
+    with timestamps a few seconds apart (e.g. when both a phone and a watch read
+    the same sensor). In this case the last upload replaces the previous one.
+    Records from other devices are always kept.
+    """
     redis_client = assert_get_current_request_redis_client()
     ts = str(timestamp.timestamp())
+    member = json.dumps(
+        {
+            "ts": ts,
+            "mgDl": mgDl,
+            "model_name": model_name,
+            "device_id": device_id,
+        }
+    )
 
-    # find all records with the same timestamp, and check if they are for the same device
-    # if so, update the record, otherwise, add a new record
-    # this is to handle the case where the same device is used to record multiple models
-    # e.g. a Libre 2 and a Libre 3
     while True:
         try:
-            p = redis_client.pipeline()
-            p.watch(_key)
-            prev_records = redis_client.zrangebyscore(_key, ts, ts)
-            for prev_record in prev_records:
-                prev_record = _member_to_instant_glucose_record(prev_record)
-                if (
-                    prev_record["model_name"] == model_name
-                    and prev_record["device_id"] == device_id
-                ):
+            with redis_client.pipeline() as p:
+                p.watch(_key)
+                previous = _find_same_reading(
+                    redis_client.zrangebyscore(
+                        _key,
+                        f"({float(ts) - same_reading_window}",
+                        f"({float(ts) + same_reading_window}",
+                        withscores=True,
+                    ),
+                    ts=float(ts),
+                    model_name=model_name,
+                    device_id=device_id,
+                )
+                if previous == member.encode("utf-8"):
+                    logging.info("Duplicate instant glucose record, skipping")
+                    return
+                logging.info(f"Recording instant glucose data, ts={ts}, mgDl={mgDl}")
+                p.multi()
+                if previous is not None:
                     logging.debug(
-                        f"Found existing record for {model_name} {device_id} at {ts}, "
-                        + "deleting old"
+                        f"Replacing record for {model_name} {device_id}: {previous}"
                     )
-                    p.zremrangebyscore(_key, ts, ts)
-            logging.info(f"Recording instant glucose data, ts={ts}, mgDl={mgDl}")
-            p.unwatch()
-            p.zadd(
-                _key,
-                {
-                    json.dumps(
-                        {
-                            "ts": ts,
-                            "mgDl": mgDl,
-                            "model_name": model_name,
-                            "device_id": device_id,
-                        }
-                    ): ts
-                },
-            )
-            p.execute()
+                    p.zrem(_key, previous)
+                p.zadd(_key, {member: ts})
+                p.execute()
             break
         except WatchError:
             logging.debug("WatchError, will retry")
-            pass
+
+    if previous is not None and json.loads(previous.decode("utf-8"))["mgDl"] == mgDl:
+        logging.info("Same instant glucose value, not calling webhooks")
+        return
 
     call_webhooks(
         "instant-glucose:new",
