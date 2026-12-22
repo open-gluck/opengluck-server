@@ -206,3 +206,25 @@ def test_unknown_devices_only_match_exact_timestamp(client):
         )
         assert response.status_code == 200
     assert [record["mgDl"] for record in _records(client)] == [201, 100]
+
+
+@pytest.mark.parametrize("path", ["/opengluck/current", "/opengluck/last"])
+@pytest.mark.parametrize(
+    "seconds,mgDl,expected_status",
+    [
+        (60, 110, 200),  # new reading
+        (60, 100, 200),  # new reading, same value
+        (5, 105, 200),  # value updated
+        (0, 100, 200),  # replaced by a near-duplicate
+        (5, 100, 304),  # same record uploaded again
+    ],
+)
+def test_revision_changes_with_instant_record(
+    client, path, seconds, mgDl, expected_status
+):
+    device = {"model_name": "test-model", "device_id": "phone"}
+    _upload_scan(client, 5, 100, device=device)
+    revision = client.get(path, headers=_headers).json["revision"]
+    _upload(client, _record(seconds, mgDl))
+    response = client.get(path, headers={**_headers, "if-none-match": str(revision)})
+    assert response.status_code == expected_status

@@ -120,6 +120,11 @@ def record_instant_glucose_data(
         except WatchError:
             logging.debug("WatchError, will retry")
 
+    if previous == [member.encode("utf-8")]:
+        logging.info("Duplicate instant glucose record, not bumping revision")
+    else:
+        bump_revision(redis_client)
+
     call_webhooks(
         "instant-glucose:new",
         {
